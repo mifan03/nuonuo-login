@@ -14,7 +14,7 @@
   if(reduce||!saved) document.documentElement.classList.add('no-motion');
 }catch(e){}})();
 </script>
-<link rel="preload" as="image" href="assets/front-noeyes.png" fetchpriority="high">
+<link rel="preload" as="image" href="assets/front-noeyes.webp" fetchpriority="high">
 <style>
 /* ============================================================
    达诺货运险 · 诺诺登录页（全屏海港 + 居中卡片 + IP 趴框）
@@ -322,13 +322,13 @@ body.no-nuonuo .panel{background:transparent}
       <div class="nn-wrap" aria-hidden="true">
         <div class="nn-float" aria-hidden="true">
           <div class="nn-figure enter" id="nnFig" data-fig="front" data-state="idle" aria-hidden="true">
-            <img class="pose" data-pose="front" src="assets/front-noeyes.png" alt="" loading="eager" decoding="sync">
-            <img class="pose" data-pose="hatdown" src="assets/pose-hatdown.png" alt="" loading="eager" decoding="async">
-            <img class="pose" data-pose="peek" src="assets/pose-peek.png" alt="" loading="eager" decoding="async">
-            <img class="pose" data-pose="confused" src="assets/pose-confused.png" alt="" loading="eager" decoding="async">
-            <img class="pose" data-pose="salute" src="assets/pose-salute.png" alt="" loading="eager" decoding="async">
-            <img class="pose" data-pose="sleep" src="assets/pose-sleep.png" alt="" loading="eager" decoding="async">
-            <img class="pose" data-pose="side" src="assets/pose-side.png" alt="" loading="eager" decoding="async">
+            <img class="pose" data-pose="front" src="assets/front-noeyes.webp" alt="" loading="eager" decoding="sync">
+            <img class="pose" data-pose="hatdown" data-src="assets/pose-hatdown.webp" alt="" decoding="async">
+            <img class="pose" data-pose="peek" data-src="assets/pose-peek.webp" alt="" decoding="async">
+            <img class="pose" data-pose="confused" data-src="assets/pose-confused.webp" alt="" decoding="async">
+            <img class="pose" data-pose="salute" data-src="assets/pose-salute.webp" alt="" decoding="async">
+            <img class="pose" data-pose="sleep" data-src="assets/pose-sleep.webp" alt="" decoding="async">
+            <img class="pose" data-pose="side" data-src="assets/pose-side.webp" alt="" decoding="async">
             <img class="pupil" id="pupilL" src="assets/pupil-l.png" alt="" aria-hidden="true" decoding="sync">
             <img class="pupil" id="pupilR" src="assets/pupil-r.png" alt="" aria-hidden="true" decoding="sync">
             <div class="sheen" aria-hidden="true"><i></i></div>
@@ -392,7 +392,7 @@ body.no-nuonuo .panel{background:transparent}
     sleep: { idleMs:30000, wakeHop:true },
     submit: { mockMs:1500, demo:'demo', shipEase:0.055, holdAt:0.85, exitMs:420, redirect:'' },
     fx: { feathers:9, featherMs:1200, errorHold:1600, successHold:800 },
-    assets: { timeoutMs:3000 },
+    assets: { timeoutMs:6000, restDelay:1500 },
     perf: { lowFps:30, windowMs:1800, enterDelay:260, parallax:true }
   };
   /* 状态 → 完整整图。任何状态只显示一张图，避免叠影与穿帮 */
@@ -536,7 +536,7 @@ body.no-nuonuo .panel{background:transparent}
       if($('pupilR')) place($('pupilR'), RIG.gaze['pupil-r']);
     }
 
-    /* 门槛 = 7 张整图 + 2 瞳孔 + 2 翅膀；按裁决 B 分级降级 */
+    /* 首屏门槛 = front + 2 瞳孔；其余 6 张姿势图在入场后空闲再加载（loadRest） */
     var booted=false, watchdog=setTimeout(degrade, CONFIG.assets.timeoutMs);
     var gazeReset=null;                               /* start() 注入：清瞥视 + 归零（写入仍只经 writeGaze） */
     var poseImgs=Array.prototype.slice.call(fig.querySelectorAll('img.pose'));
@@ -568,16 +568,15 @@ body.no-nuonuo .panel{background:transparent}
     function fallbackFront(){
       body.classList.add('no-gaze');
       if(gazeReset) gazeReset();
-      frontImg.src='assets/front-full.png';
+      frontImg.src='assets/front-full.webp';
       return awaitImg(frontImg).then(function(ok){       /* 第二次加载重新走 load/error/decode */
         if(!ok){ boot(false); return; }
         boot(true);
       });
     }
-    var gate=restPoses.concat(pupilImgs);
+    var gate=pupilImgs;
     Promise.all(gate.map(awaitImg)).then(function(oks){
-      if(!oks.slice(0,restPoses.length).every(Boolean)){ boot(false); return; }   /* 其余 6 张任一失败 → 整组降级 */
-      var pupilOK=oks.slice(restPoses.length).every(Boolean);
+      var pupilOK=oks.every(Boolean);
       return awaitImg(frontImg).then(function(frontOK){
         if(!frontOK||!pupilOK) return fallbackFront();
         boot(true);
@@ -690,11 +689,36 @@ body.no-nuonuo .panel{background:transparent}
       }
       function parallaxReset(){ ['far','mid','near'].forEach(function(k){ root.style.setProperty('--px-'+k,'0px'); root.style.setProperty('--py-'+k,'0px'); }); }
 
+      /* ---- 其余姿势图延迟加载：首屏只等 front；未就绪时保持 front，就绪后补齐当前状态想要的姿势 ---- */
+      var restLoaded=false;
+      function poseReady(im){ return !!(im && im.getAttribute('src') && im.complete && im.naturalWidth>0); }
+      function figReady(nm){ return nm==='front' || poseReady(fig.querySelector('.pose[data-pose="'+nm+'"]')); }
+      function syncFig(){
+        var want=FIG[state]||'front';
+        if(want!==curFig && figReady(want)) setFig(want);
+      }
+      function loadRest(){
+        if(restLoaded) return; restLoaded=true;
+        restPoses.forEach(function(im){
+          var src=im.getAttribute('data-src');
+          if(!src||im.getAttribute('src')) return;
+          im.addEventListener('load',syncFig,{once:true});
+          im.addEventListener('error',function(){       /* 任一姿势图失败 → 与旧版一致：整组降级，登录仍可用 */
+            if(!body.classList.contains('no-nuonuo')){ body.classList.add('no-nuonuo'); if(gazeReset) gazeReset(); applyMotion(); }
+          },{once:true});
+          im.src=src;
+        });
+      }
+      if(doc.readyState==='complete') loadRest();
+      else win.addEventListener('load',loadRest,{once:true});
+      setTimeout(loadRest, CONFIG.assets.restDelay);
+
       /* ---- 整图切换：挤压 → 硬切 → 回弹 ---- */
       var swapT=0, popT=0;
       function applyFig(name){ curFig=name; fig.dataset.fig=name; writeGaze(); }
       function setFig(name){
         if(name===''||name==null) name='front';
+        if(name!==curFig && !figReady(name)) name='front';
         if(name===curFig) return;
         if(!motionOn){ applyFig(name); return; }
         clearTimeout(swapT); clearTimeout(popT);
