@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>达诺货运险 · 登录</title>
+<!-- 首帧前决定是否禁用动效：系统 prefers-reduced-motion 优先于 localStorage -->
+<script>
+(function(){try{
+  var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var raw=localStorage.getItem('nuonuo:motion');
+  var saved=raw===null?true:JSON.parse(raw)!==false;
+  if(reduce||!saved) document.documentElement.classList.add('no-motion');
+}catch(e){}})();
+</script>
+<link rel="preload" as="image" href="assets/front-noeyes.png" fetchpriority="high">
+<style>
+/* ============================================================
+   达诺货运险 · 诺诺登录页（全屏海港 + 居中卡片 + IP 趴框）
+   动画原则：7 张完整整图硬切（不交叉淡入、不分层 rig）
+   ============================================================ */
+:root{
+  --navy:#1F2D4E; --navy-2:#2C3F68; --navy-3:#41598A;
+  --orange:#F5A623; --yellow:#E8D44D; --blush:#F7B6B0;
+  --ink:#16233C; --muted:#5C6B84; --line:#DDE5F0;
+  --ok:#2FA36B; --bad:#D9534F;
+  --sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  --u:0.34px;                 /* 1 画布单位对应的 CSS px，由 JS 按角色实际高度计算 */
+  --nn-h:clamp(240px,30svh,340px);   /* IP 画布高度 */
+  --nn-cut:.68;                       /* 画布 y=cut*H 与卡片上沿重合 */
+  --t-top:67px;                       /* 顶栏静态高度（移动 59px） */
+  --wake-peak:-13px;
+  --gx:0; --gy:0;                     /* 瞳孔偏移（画布单位），由 writeGaze 单一写入 */
+}
+*{box-sizing:border-box}
+html,body{height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:#fff;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+.page{position:relative;min-height:100svh;overflow-x:clip}
+
+/* ---------- 顶栏：不占布局高度 ---------- */
+.topbar{position:absolute;top:0;left:0;right:0;z-index:2;display:flex;align-items:center;gap:10px;
+  padding:18px clamp(18px,3.2vw,44px);
+  padding-top:calc(18px + env(safe-area-inset-top,0px));
+  padding-left:calc(clamp(18px,3.2vw,44px) + env(safe-area-inset-left,0px));
+  padding-right:calc(clamp(18px,3.2vw,44px) + env(safe-area-inset-right,0px));pointer-events:none}
+.brand{display:flex;align-items:center;gap:11px;min-height:44px;text-decoration:none;color:inherit;pointer-events:auto}
+.brand img{height:32px;width:128px;display:block}
+.brand-name{font-size:16px;font-weight:700;letter-spacing:.6px;line-height:1.1}
+.brand-name small{display:block;font-size:10px;font-weight:600;letter-spacing:1.7px;color:var(--muted);margin-top:3px}
+.topbar .spacer{flex:1}
+.topbar .tel{font-size:13px;color:var(--muted)}
+
+/* ---------- 全屏海港背景 ---------- */
+.scene{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;
+  background:linear-gradient(180deg,#D9ECFC 0%,#EAF5FF 46%,#F7FAFF 78%,#FFF6E9 100%)}
+.scene *{pointer-events:none}
+.bg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.veil{position:absolute;inset:0;z-index:1;background:rgba(255,255,255,.42);pointer-events:none}
+.spotlight{position:absolute;left:50%;top:44%;z-index:2;
+  width:calc(var(--nn-h) * 0.8491 * 1.5);height:calc(var(--nn-h) * 0.8491 * 1.5);
+  transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,rgba(255,255,255,.42),transparent 70%)}
+.layerfx{position:absolute;inset:0;z-index:3;pointer-events:none}
+.cloud{animation:drift 120s linear infinite}
+@keyframes drift{from{transform:translateX(-300px)}to{transform:translateX(1900px)}}
+.far{transform:translate3d(var(--px-far,0),var(--py-far,0),0)}
+.mid{transform:translate3d(var(--px-mid,0),var(--py-mid,0),0)}
+.near{transform:translate3d(var(--px-near,0),var(--py-near,0),0)}
+.wave{animation:sway 14s ease-in-out infinite}
+.wave.b{animation-duration:19s;animation-direction:reverse}
+@keyframes sway{from{transform:translateX(-14px)}to{transform:translateX(14px)}}
+.far-ship{animation:sail 180s linear infinite}
+@keyframes sail{from{transform:translateX(-300px)}to{transform:translateX(1900px)}}
+.route{opacity:0;transition:opacity .4s}
+.is-submitting .route{opacity:.85}
+#cargo{opacity:0;transition:opacity .3s}
+.is-submitting #cargo{opacity:1}
+
+/* ---------- 居中锚点 / 卡片 / IP ---------- */
+.panel{min-height:100svh;display:grid;place-items:center;background:transparent;position:relative;z-index:2;pointer-events:none}
+.anchor{position:relative;display:grid;place-items:center}
+.card{width:min(420px,calc(100vw - 48px));border-radius:22px;padding:36px 32px 28px;
+  background:#fff;border:1px solid rgba(255,255,255,.9);position:relative;z-index:4;pointer-events:auto;
+  box-shadow:0 24px 64px -20px rgba(20,38,72,.26),0 4px 12px rgba(20,38,72,.06),inset 0 1px 0 rgba(255,255,255,.9)}
+/* 接触阴影与高光线：不覆盖 h1 / 副标题 */
+.card::before{content:"";position:absolute;left:50%;top:0;z-index:5;transform:translateX(-50%);
+  width:62%;height:18px;pointer-events:none;
+  background:radial-gradient(50% 100% at 50% 0%,rgba(24,42,74,.16),rgba(24,42,74,0) 72%)}
+.card-lip{position:absolute;top:0;left:0;right:0;height:1px;z-index:5;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.95) 20%,rgba(255,255,255,.95) 80%,transparent)}
+.nn-wrap{position:absolute;left:50%;top:calc(-1 * var(--nn-cut) * var(--nn-h));
+  width:calc(var(--nn-h) * 0.8491);height:var(--nn-h);transform:translateX(-50%);z-index:3;pointer-events:none}
+.nn-wrap *{pointer-events:none}
+.nn-float{position:absolute;inset:0;transform-origin:50% 68%;animation:nn-breathe 3.6s ease-in-out infinite}
+@keyframes nn-breathe{
+  0%,100%{transform:translateY(0) scale(1,1) rotate(0)}
+  50%{transform:translateY(-2px) scale(1.008,1.014) rotate(1.2deg)}
+}
+.nn-figure{position:absolute;inset:0;aspect-ratio:720/848;transform-origin:50% 68%;will-change:transform}
+.nn-figure.squeeze{transform:scale(1.03,.97);transition:transform .09s ease-out}
+.nn-figure.pop{transform:scale(.98,1.02)}
+.nn-figure.pop.run{transform:scale(1,1);transition:transform .24s cubic-bezier(.3,1.45,.5,1)}
+.nn-figure.enter{animation:hop-in .5s cubic-bezier(.3,1.4,.5,1) .26s both}
+@keyframes hop-in{0%{transform:translateY(20px) scale(.96,.94)}100%{transform:translateY(0) scale(1,1)}}
+.nn-figure.wake{animation:wake .34s cubic-bezier(.3,1.4,.5,1)}
+@keyframes wake{0%{transform:translateY(0)}45%{transform:translateY(var(--wake-peak))}100%{transform:translateY(0)}}
+.nn-figure.shake{animation:shake .4s ease-in-out 2}
+@keyframes shake{0%,100%{transform:translateX(0) rotate(0)}25%{transform:translateX(-5px) rotate(-1.3deg)}75%{transform:translateX(5px) rotate(1.3deg)}}
+/* 7 张完整整图：同一时刻只显示一张，硬切 */
+.pose{position:absolute;display:none}
+.nn-figure[data-fig="front"] .pose[data-pose="front"],
+.nn-figure[data-fig="hatdown"] .pose[data-pose="hatdown"],
+.nn-figure[data-fig="peek"] .pose[data-pose="peek"],
+.nn-figure[data-fig="confused"] .pose[data-pose="confused"],
+.nn-figure[data-fig="salute"] .pose[data-pose="salute"],
+.nn-figure[data-fig="sleep"] .pose[data-pose="sleep"],
+.nn-figure[data-fig="side"] .pose[data-pose="side"]{display:block}
+
+/* ---------- 视线跟随：瞳孔只在 front 整图上显示，只写 --gx/--gy ---------- */
+.pupil{position:absolute;display:none;pointer-events:none;
+  transform:translate(calc(var(--gx,0)*var(--u)),calc(var(--gy,0)*var(--u)));
+  transition:transform .14s ease-out}
+.nn-figure[data-fig="front"] .pupil{display:block}
+body.no-gaze .nn-figure[data-fig="front"] .pupil,body.no-gaze .pupil{display:none}
+.no-motion .pupil{transition:none}
+@media (max-width:599px){.pupil{transition:transform .2s ease-out}}
+.no-motion .pupil{transition:none!important}
+
+/* ---------- 翅膀静态层：独立于 .nn-float / .nn-figure 的 transform ---------- */
+
+/* 特效（叠加在整图之上，按新画布重校准） */
+.fx{position:absolute;inset:0;pointer-events:none}
+.fx-zzz span{position:absolute;left:62%;top:26%;font-size:clamp(14px,calc(30 * var(--u)),26px);font-weight:800;color:var(--navy-3);opacity:0}
+.nn-figure[data-state="sleep"] .fx-zzz span{animation:zzz 2.4s ease-out infinite}
+.nn-figure[data-state="sleep"] .fx-zzz span:nth-child(2){animation-delay:.8s}
+.nn-figure[data-state="sleep"] .fx-zzz span:nth-child(3){animation-delay:1.6s}
+@keyframes zzz{0%{opacity:0;transform:translate(0,0) scale(.5)}20%{opacity:.95}100%{opacity:0;transform:translate(34px,-64px) scale(1.25)}}
+.fx-question{position:absolute;left:66%;top:24%;font-size:clamp(20px,calc(46 * var(--u)),40px);font-weight:800;color:var(--orange);opacity:0;text-shadow:0 2px 0 rgba(255,255,255,.8)}
+.nn-figure[data-state="error"] .fx-question{animation:qpop .9s cubic-bezier(.3,1.5,.5,1) 2}
+@keyframes qpop{0%{opacity:0;transform:translateY(10px) scale(.4)}35%{opacity:1;transform:translateY(-6px) scale(1.1)}100%{opacity:0;transform:translateY(-24px) scale(.9)}}
+.feather{position:absolute;left:50%;top:32%;width:clamp(8px,calc(16 * var(--u)),14px);height:clamp(6px,calc(11 * var(--u)),10px);border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,#fff,#E6EEF8);opacity:0}
+.nn-figure.feathers .feather{animation:fall var(--fd,1.2s) ease-in forwards}
+@keyframes fall{0%{opacity:1;transform:translate(0,0) rotate(0deg)}100%{opacity:0;transform:translate(var(--fx,40px),var(--fy,120px)) rotate(var(--fr,220deg))}}
+.sheen{position:absolute;inset:0;overflow:hidden;opacity:0}
+.nn-figure.glint .sheen{opacity:1}
+.sheen i{position:absolute;top:24%;left:-45%;width:38%;height:34%;filter:blur(7px);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.9),transparent);transform:skewX(-18deg)}
+.nn-figure.glint .sheen i{animation:sheen .6s ease-out 1}
+@keyframes sheen{0%{left:-45%}100%{left:125%}}
+.fx-bubble{position:absolute;left:64%;top:34%;padding:6px 11px;border-radius:14px 14px 14px 4px;background:#fff;
+  color:var(--navy);font-size:13px;font-weight:600;box-shadow:0 6px 18px rgba(31,45,78,.16);opacity:0;
+  transform:translateY(6px) scale(.9);transition:.22s cubic-bezier(.3,1.4,.5,1);white-space:nowrap}
+.nn-figure[data-state="hidePassword"] .fx-bubble{opacity:1;transform:translateY(0) scale(1)}
+
+/* ---------- 表单组件 ---------- */
+.card h1{margin:0 0 6px;font-size:26px;letter-spacing:.5px}
+.card .sub{margin:0 0 22px;font-size:13px;color:var(--muted)}
+.field{margin-bottom:16px}
+.field label{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:var(--navy)}
+.ctrl{position:relative;display:flex;align-items:center}
+input[type=text],input[type=password]{width:100%;height:48px;padding:0 15px;font-size:16px;font-family:inherit;color:var(--ink);
+  background:#fff;border:1.5px solid var(--line);border-radius:12px;outline:none;transition:border-color .18s,box-shadow .18s}
+#password{padding-right:52px}
+input::placeholder{color:#A9B6C9}
+input:hover{border-color:#C4D1E4}
+input:focus{border-color:var(--orange);box-shadow:0 0 0 3px rgba(245,166,35,.26)}
+.pw-toggle{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:44px;height:44px;border:0;border-radius:9px;
+  background:transparent;color:var(--navy-3);cursor:pointer;display:grid;place-items:center}
+.pw-toggle:hover{background:#F1F5FB}
+.pw-toggle svg{width:19px;height:19px}
+.row{display:flex;align-items:center;justify-content:space-between;margin:6px 0 20px;font-size:13px}
+.chk{position:relative;display:inline-flex;align-items:center;gap:7px;color:var(--muted);cursor:pointer;user-select:none}
+.chk::after{content:"";position:absolute;inset:-14px -8px}
+.chk input{width:16px;height:16px;accent-color:var(--navy);margin:0}
+.link{position:relative;color:var(--navy-3);text-decoration:none}
+.link:hover{color:var(--navy);text-decoration:underline;text-underline-offset:3px}
+.link::after{content:"";position:absolute;inset:-14px -8px}
+.err{margin:0 0 12px;padding:9px 12px;border-radius:10px;background:#FDF0EF;color:#B7372F;font-size:13px;font-weight:600;border:1px solid #F6D8D5}
+.err[hidden]{display:none}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.btn{width:100%;height:50px;border:0;border-radius:12px;cursor:pointer;color:#fff;font-size:16px;font-weight:700;letter-spacing:6px;
+  font-family:inherit;background:linear-gradient(180deg,var(--navy-2),var(--navy));box-shadow:0 10px 22px -10px rgba(31,45,78,.7);
+  transition:transform .12s ease,box-shadow .2s,background .3s;position:relative;overflow:hidden}
+.btn:hover{transform:translateY(-1px);box-shadow:0 14px 26px -10px rgba(31,45,78,.7)}
+.btn:active{transform:translateY(1px) scale(.995)}
+.btn[disabled]{cursor:progress;opacity:.85}
+.btn.ok{background:linear-gradient(180deg,#21845A,#1F7A52);letter-spacing:2px}
+.btn .spin{position:absolute;left:14px;top:50%;width:16px;height:16px;margin-top:-8px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.35);border-top-color:#fff;opacity:0;animation:spin .8s linear infinite}
+.btn.loading .spin{opacity:1}
+@keyframes spin{to{transform:rotate(360deg)}}
+.foot{margin:20px 0 0;font-size:13px;color:var(--muted);text-align:center}
+.hint{margin:12px 0 0;font-size:12px;color:var(--muted);text-align:center}
+.card.shake{animation:cardshake .4s ease-in-out}
+@keyframes cardshake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
+/* 焦点环：3px 橙环 + 1px --navy-3 外描边，保证与相邻色 ≥3:1 */
+:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+input:focus-visible,.pw-toggle:focus-visible,.chk input:focus-visible,.link:focus-visible,
+.brand:focus-visible,.motion-toggle:focus-visible{box-shadow:0 0 0 4px rgba(65,89,138,.9)}
+.link:focus-visible,.brand:focus-visible,.chk input:focus-visible{border-radius:4px}
+.btn:focus-visible{outline:3px solid var(--orange);outline-offset:2px;
+  box-shadow:0 10px 22px -10px rgba(31,45,78,.7),0 0 0 4px rgba(65,89,138,.9)}
+
+/* ---------- 动效开关 ---------- */
+.motion-toggle{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  z-index:20;display:inline-flex;align-items:center;gap:7px;min-height:44px;
+  padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.92);color:var(--muted);
+  font-size:12px;cursor:pointer;font-family:inherit;box-shadow:0 4px 14px rgba(20,38,72,.12)}
+.motion-toggle::after{content:"";position:absolute;inset:-7px}
+.motion-toggle:hover{color:var(--navy)}
+.motion-toggle .dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.no-motion .motion-toggle .dot{background:#B9C4D4}
+
+/* ---------- 减少动效（:root.no-motion / body.no-motion 均兼容） ---------- */
+.no-motion .cloud,.no-motion .wave,.no-motion .far-ship,.no-motion .nn-float,
+.no-motion .nn-figure.enter,.no-motion .nn-figure.squeeze,.no-motion .nn-figure.pop,
+.no-motion .nn-figure.pop.run,.no-motion .nn-figure.wake,.no-motion .nn-figure.shake,
+.no-motion .card.shake,.no-motion .nn-figure.feathers .feather,
+.no-motion .nn-figure.glint .sheen i,.no-motion .nn-figure[data-state="sleep"] .fx-zzz span,
+.no-motion .nn-figure[data-state="error"] .fx-question,.no-motion .btn .spin{animation:none!important}
+:root.no-motion .nn-float,body.no-motion .nn-float{transform:none!important}
+.no-motion .far,.no-motion .mid,.no-motion .near{transform:none!important}
+.no-motion .nn-figure.squeeze,.no-motion .nn-figure.pop,.no-motion .nn-figure.pop.run,
+.no-motion .fx-bubble,.no-motion .route,.no-motion #cargo,.no-motion .btn,
+.no-motion input[type=text],.no-motion input[type=password]{transition:none!important}
+.no-motion .btn:hover,.no-motion .btn:active{transform:none}
+.no-motion .btn .spin{opacity:1}
+.no-motion .btn:not(.loading) .spin{opacity:0}
+.no-motion .nn-figure[data-state="sleep"] .fx-zzz span:nth-child(1){opacity:.8}
+.no-motion .nn-figure[data-state="error"] .fx-question{opacity:1}
+:root.no-motion{--gx:0;--gy:0}
+
+/* ---------- 无素材整组降级 ---------- */
+body.no-nuonuo .nn-wrap,body.no-nuonuo .card::before,body.no-nuonuo .card-lip{display:none}
+body.no-nuonuo .veil{background:rgba(255,255,255,.6)}
+body.no-nuonuo .panel{background:transparent}
+
+/* ---------- 响应式 ---------- */
+@media (min-width:600px) and (max-width:959px){
+  :root{--nn-h:min(30svh,280px);--nn-cut:.64}
+}
+@media (max-width:599px){
+  :root{--nn-h:min(34svh,260px);--nn-cut:.60;--t-top:59px;--wake-peak:-8px}
+  .panel{padding-block-start:48px}   /* 居中锚点整体下移 24px */
+  .tel{display:none}
+  .card h1{font-size:22px}
+  .brand-name{font-size:15px}
+}
+@media (max-height:800px){
+  .panel{place-items:start center;padding-top:calc((var(--nn-cut) - .198) * var(--nn-h) + var(--t-top) + 24px)}
+}
+@media (max-height:480px){
+  .nn-wrap,.card::before,.card-lip{display:none}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <a class="brand" href="#">
+      <img src="assets/logo.png" alt="techonor" width="128" height="32" onerror="this.style.display='none'">
+      <span class="brand-name">达诺货运险<small>CARGO INSURANCE</small></span>
+    </a>
+    <span class="spacer"></span>
+    <span class="tel">客服热线 400-000-0000</span>
+  </header>
+
+  <!-- 全屏海港：SVG 在 CSS 天空渐变之上，雾化层在 IP 之下 -->
+  <section class="scene" aria-hidden="true">
+    <svg class="bg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="g-sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#BFD9EE"/><stop offset="1" stop-color="#8FB6D8"/></linearGradient>
+      </defs>
+      <g class="cloud" opacity=".22">
+        <path d="M170 200c-6-26 14-44 36-38 6-20 34-24 46-8 20-6 38 12 32 32 12 4 14 22-2 24H186c-14 0-20-6-16-10z" fill="#fff"/>
+        <path d="M820 140c-4-20 12-34 28-29 5-16 27-19 36-6 16-5 30 9 25 25 10 3 11 18-2 19H833c-11 0-15-5-13-9z" fill="#fff"/>
+        <path d="M1320 220c-5-22 12-38 30-33 6-18 29-21 39-7 17-5 32 10 27 27 11 3 12 20-2 21h-82c-12 0-16-5-12-8z" fill="#fff"/>
+      </g>
+      <g class="far">
+        <!-- 远景岸桥只分布两侧，中央 x=560~1040 留空给 IP -->
+        <g fill="#A7C0DC" opacity=".16">
+          <path d="M60 600V470h9v130zM140 600V470h9v130zM52 470h106v8H52zM60 478l-26 36h8l22-30zM149 478l26 36h-8l-22-30zM20 502h170v6H20z"/>
+          <path d="M250 600V500h8v100zM310 600V500h8v100zM242 500h84v7h-84z"/>
+          <path d="M1230 600V466h9v134zM1320 600V466h9v134zM1222 466h116v8h-116zM1230 474l-30 42h8l26-36zM1329 474l30 42h-8l-26-36zM1180 500h190v6h-190z"/>
+          <path d="M1460 600V496h8v104zM1520 600V496h8v104zM1452 496h84v7h-84z"/>
+        </g>
+        <g class="far-ship" opacity=".18"><path d="M100 580h180l-16 22H116z" fill="#8FAFD0"/><rect x="226" y="556" width="30" height="24" fill="#8FAFD0"/></g>
+      </g>
+      <g class="mid">
+        <rect y="600" width="1600" height="300" fill="url(#g-sea)"/>
+        <path class="wave" d="M-60 630 q 60 -9 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 t 120 0 L 1860 648 L -60 648 Z" fill="#DCEBF8" opacity=".30"/>
+        <path class="wave b" d="M-60 666 q 76 -8 152 0 t 152 0 t 152 0 t 152 0 t 152 0 t 152 0 t 152 0 t 152 0 t 152 0 t 152 0 t 152 0 t 152 0 L 1916 682 L -60 682 Z" fill="#A8C9E6" opacity=".24"/>
+      </g>
+      <path id="route" class="route" d="M80 706 C 420 690, 1180 720, 1520 696" fill="none"
+            stroke="#FFFFFF" stroke-width="2.5" stroke-dasharray="7 12" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      <g class="near">
+        <rect y="840" width="1600" height="60" fill="#9AA7BA" opacity=".35"/>
+        <rect y="840" width="1600" height="2" fill="#FFFFFF" opacity=".55"/>
+        <g fill="#5E6B83" opacity=".25"><rect x="110" y="842" width="24" height="58"/><rect x="410" y="842" width="24" height="58"/><rect x="710" y="842" width="24" height="58"/><rect x="1010" y="842" width="24" height="58"/><rect x="1310" y="842" width="24" height="58"/></g>
+      </g>
+    </svg>
+    <div class="veil" aria-hidden="true"></div>
+    <div class="spotlight" aria-hidden="true"></div>
+    <div class="layerfx" aria-hidden="true">
+      <div id="cargo" style="position:absolute;width:9%;transform:translate(-50%,-72%)">
+        <svg viewBox="0 0 120 56" style="width:100%;display:block">
+          <path d="M4 34h112l-16 18H20z" fill="#2C3F68"/>
+          <rect x="78" y="14" width="26" height="20" rx="3" fill="#F2F6FB"/>
+          <rect x="84" y="4" width="6" height="12" fill="#F5A623"/>
+          <g fill="#F5A623"><rect x="14" y="24" width="14" height="10"/><rect x="32" y="24" width="14" height="10"/><rect x="50" y="24" width="14" height="10"/></g>
+          <g fill="#E8D44D"><rect x="14" y="24" width="14" height="3"/><rect x="32" y="24" width="14" height="3"/><rect x="50" y="24" width="14" height="3"/></g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <main class="panel">
+    <div class="anchor">
+      <!-- IP 与卡片同锚点：画布 y=cut*H 与卡片上沿重合，下半身被纯白卡片遮住 -->
+      <div class="nn-wrap" aria-hidden="true">
+        <div class="nn-float" aria-hidden="true">
+          <div class="nn-figure enter" id="nnFig" data-fig="front" data-state="idle" aria-hidden="true">
+            <img class="pose" data-pose="front" src="assets/front-noeyes.png" alt="" loading="eager" decoding="sync">
+            <img class="pose" data-pose="hatdown" src="assets/pose-hatdown.png" alt="" loading="eager" decoding="async">
+            <img class="pose" data-pose="peek" src="assets/pose-peek.png" alt="" loading="eager" decoding="async">
+            <img class="pose" data-pose="confused" src="assets/pose-confused.png" alt="" loading="eager" decoding="async">
+            <img class="pose" data-pose="salute" src="assets/pose-salute.png" alt="" loading="eager" decoding="async">
+            <img class="pose" data-pose="sleep" src="assets/pose-sleep.png" alt="" loading="eager" decoding="async">
+            <img class="pose" data-pose="side" src="assets/pose-side.png" alt="" loading="eager" decoding="async">
+            <img class="pupil" id="pupilL" src="assets/pupil-l.png" alt="" aria-hidden="true" decoding="sync">
+            <img class="pupil" id="pupilR" src="assets/pupil-r.png" alt="" aria-hidden="true" decoding="sync">
+            <div class="sheen" aria-hidden="true"><i></i></div>
+            <div class="fx" aria-hidden="true">
+              <div class="fx-zzz"><span>Z</span><span>z</span><span>z</span></div>
+              <div class="fx-question">?</div>
+              <div class="fx-feathers"></div>
+              <div class="fx-bubble">我不看～</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <form class="card" id="loginForm" novalidate autocomplete="on">
+        <span class="card-lip" aria-hidden="true"></span>
+        <h1>欢迎回来</h1>
+        <p class="sub">登录后即可询价与投保</p>
+
+        <div class="field">
+          <label for="account">账号</label>
+          <div class="ctrl">
+            <input id="account" name="account" type="text" autocomplete="username" placeholder="手机号 / 企业账号" spellcheck="false" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <div class="ctrl">
+            <input id="password" name="password" type="password" autocomplete="current-password" placeholder="登录密码" required>
+            <button type="button" class="pw-toggle" id="togglePw" aria-label="显示密码" aria-pressed="false" aria-controls="password">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 12S5.4 5.6 12 5.6 22.2 12 22.2 12 18.6 18.4 12 18.4 1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3.1"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="remember" name="remember"><span>记住我</span></label>
+          <a class="link" href="#" id="forgot">忘记密码？</a>
+        </div>
+        <p class="err" id="formError" role="alert" hidden></p>
+        <p class="sr-only" id="srStatus" role="status" aria-live="polite"></p>
+        <button class="btn" id="submitBtn" type="submit"><span class="spin" aria-hidden="true"></span><span id="btnText">登 录</span></button>
+        <p class="foot">还没有账号？<a class="link" href="#" id="signup">申请开通</a></p>
+        <p class="hint">演示账号 <b>demo</b>，密码任意 · 客服 <a class="link" href="tel:4000000000">400-000-0000</a></p>
+      </form>
+    </div>
+  </main>
+</div>
+
+<button class="motion-toggle" id="motionToggle" type="button" aria-pressed="true">
+  <span class="dot" aria-hidden="true"></span><span id="motionLabel">动画已开启</span>
+</button>
+
+<script src="assets/rig.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     CONFIG —— 所有可调参数集中在此
+     ========================================================= */
+  var CONFIG = {
+    sleep: { idleMs:30000, wakeHop:true },
+    submit: { mockMs:1500, demo:'demo', shipEase:0.055, holdAt:0.85, exitMs:420, redirect:'' },
+    fx: { feathers:9, featherMs:1200, errorHold:1600, successHold:800 },
+    assets: { timeoutMs:3000 },
+    perf: { lowFps:30, windowMs:1800, enterDelay:260, parallax:true }
+  };
+  /* 状态 → 完整整图。任何状态只显示一张图，避免叠影与穿帮 */
+  var FIG = {
+    idle:'front', watchAccount:'front', hidePassword:'hatdown', peek:'peek',
+    submitting:'peek', error:'confused', success:'salute', sleep:'sleep'
+  };
+  var POSE_NAMES = ['front','hatdown','peek','confused','salute','sleep','side'];
+
+  var RIG = window.NUONUO_RIG || null;
+  var doc = document, win = window, root = doc.documentElement, body = doc.body;
+  var $ = function (id) { return doc.getElementById(id); };
+  var form = $('loginForm'), account = $('account'), password = $('password');
+  var togglePw = $('togglePw'), submitBtn = $('submitBtn'), btnText = $('btnText'), formError = $('formError');
+  var srStatus = $('srStatus');
+  var mqReduce = win.matchMedia('(prefers-reduced-motion: reduce)');
+  function store(k,d){ try{ var v=localStorage.getItem('nuonuo:'+k); return v===null?d:JSON.parse(v); }catch(e){ return d; } }
+  function save(k,v){ try{ localStorage.setItem('nuonuo:'+k,JSON.stringify(v)); }catch(e){} }
+  /* 系统减少动效优先于 localStorage */
+  var motionOn = !mqReduce.matches && store('motion', true) !== false;
+  var motionHooks = [];
+
+  var motionToggle = $('motionToggle'), motionLabel = $('motionLabel');
+  function applyMotion(){
+    root.classList.toggle('no-motion', !motionOn);
+    body.classList.toggle('no-motion', !motionOn);
+    if (motionToggle) { motionToggle.setAttribute('aria-pressed', motionOn?'true':'false'); motionLabel.textContent = motionOn?'动画已开启':'动画已关闭'; }
+    motionHooks.forEach(function(f){ try{ f(motionOn); }catch(e){} });
+  }
+  if (motionToggle) motionToggle.addEventListener('click', function(){
+    motionOn = !mqReduce.matches && !motionOn;
+    save('motion',motionOn); applyMotion();
+  });
+  function onReduceChange(e){ motionOn = !e.matches && store('motion',true)!==false; applyMotion(); }
+  if (mqReduce.addEventListener) mqReduce.addEventListener('change', onReduceChange);
+  else if (mqReduce.addListener) mqReduce.addListener(onReduceChange);
+
+  /* =========================================================
+     Auth —— 表单逻辑与角色完全解耦，只派发事件
+     ========================================================= */
+  var EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 12S5.4 5.6 12 5.6 22.2 12 22.2 12 18.6 18.4 12 18.4 1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3.1"/></svg>';
+  var EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M1.8 12S5.4 5.6 12 5.6 22.2 12 22.2 12 18.6 18.4 12 18.4 1.8 12 1.8 12z"/><circle cx="12" cy="12" r="3.1"/><path d="M3.5 20.5 20.5 3.5"/></svg>';
+  var Auth = (function(){
+    var subs=[], busy=false, timer=0;
+    function emit(type,detail){
+      var e={type:type}; if(detail){ for(var k in detail){ if(Object.prototype.hasOwnProperty.call(detail,k)) e[k]=detail[k]; } }
+      try{ form.dispatchEvent(new CustomEvent('auth:state',{detail:e})); }catch(err){}
+      for(var i=0;i<subs.length;i++){ try{ subs[i](e); }catch(err){} }
+    }
+    function markInvalid(on){
+      [account,password].forEach(function(el){
+        if(on){ el.setAttribute('aria-invalid','true'); el.setAttribute('aria-describedby','formError'); }
+        else { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); }
+      });
+    }
+    function show(t){
+      formError.hidden=false;                                  /* role=alert：先 unhide 再写文本 */
+      if(formError.textContent===t){ formError.textContent=''; void formError.offsetWidth; }  /* 连续相同文案先清空 */
+      formError.textContent=t; markInvalid(true);
+    }
+    function hide(){ formError.hidden=true; formError.textContent=''; markInvalid(false); }
+    function setBusy(b){
+      busy=b; submitBtn.classList.toggle('loading',b); submitBtn.disabled=b;
+      if(b){ form.setAttribute('aria-busy','true'); btnText.textContent='提交中';
+             if(srStatus) srStatus.textContent='正在登录，请稍候'; }
+      else { form.removeAttribute('aria-busy'); if(srStatus) srStatus.textContent='';
+             try{ submitBtn.focus({preventScroll:true}); }catch(e){ submitBtn.focus(); } }   /* 焦点恢复 */
+    }
+    function setPwVisible(v){
+      password.type=v?'text':'password';
+      togglePw.setAttribute('aria-pressed',v?'true':'false');
+      togglePw.setAttribute('aria-label',v?'隐藏密码':'显示密码');
+      var svg=togglePw.querySelector('svg'); if(svg) svg.outerHTML=(v?EYE_OFF:EYE_OPEN);  /* 只替换 SVG 子节点 */
+    }
+    function init(){
+      account.addEventListener('focus',function(){ emit('focusAccount'); });
+      password.addEventListener('focus',function(){ emit('focusPassword'); });
+      account.addEventListener('blur',function(){ emit('blur',{from:'account'}); });
+      password.addEventListener('blur',function(){ emit('blur',{from:'password'}); });
+      account.addEventListener('input',function(){ emit('typing',{field:'account'}); hide(); });
+      password.addEventListener('input',function(){ emit('typing',{field:'password'}); hide(); });
+      togglePw.addEventListener('click',function(){
+        var v=password.type==='password'; setPwVisible(v); emit('togglePassword',{visible:v});
+        try{ togglePw.focus({preventScroll:true}); }catch(e){}                            /* 焦点留在按钮 */
+      });
+      form.addEventListener('submit',function(e){
+        e.preventDefault(); if(busy) return; hide();
+        var acc=account.value.trim();
+        if(!acc||!password.value){
+          show('请输入账号和密码'); emit('error',{kind:'validation'});
+          (!acc?account:password).focus(); return;                                          /* validation：首个空字段 */
+        }
+        setBusy(true); emit('submit',{account:acc}); clearTimeout(timer);
+        timer=setTimeout(function(){
+          var ok=acc.toLowerCase()===CONFIG.submit.demo; setBusy(false);
+          if(ok){ submitBtn.classList.add('ok'); btnText.textContent='✓ 登录成功'; emit('success');
+            if(CONFIG.submit.redirect) setTimeout(function(){ win.location.href=CONFIG.submit.redirect; }, CONFIG.fx.successHold+400); }
+          else { show('账号或密码不正确，请重试'); btnText.textContent='登 录'; emit('error',{kind:'auth'});
+                 password.focus(); }                                                         /* auth：不清空输入 */
+        }, CONFIG.submit.mockMs);
+      });
+      $('forgot').addEventListener('click',function(e){ e.preventDefault(); emit('forgot'); });
+      $('signup').addEventListener('click',function(e){ e.preventDefault(); emit('signup'); });
+      setPwVisible(false);
+    }
+    return { init:init, on:function(f){ subs.push(f); }, emit:emit, isBusy:function(){ return busy; },
+             reset:function(){ btnText.textContent='登 录'; submitBtn.classList.remove('ok'); } };
+  })();
+  Auth.init();                                          /* 必须先于 Nuonuo()，无素材时表单仍可用 */
+
+  var fig = $('nnFig');
+  if (!RIG || !fig || !RIG.poses || !RIG.poses.front) {
+    body.classList.add('no-nuonuo'); applyMotion();
+    win.__nuonuo = { config:CONFIG, rig:RIG,
+      get:function(){ return {state:'degraded',fig:'none',lowPerf:false,motion:motionOn,gaze:{x:0,y:0},gazeMax:7,U:.34}; },
+      setState:function(){}, setFig:function(){}, ship:function(){}, wake:function(){},
+      degrade:function(){ body.classList.add('no-nuonuo'); } };
+    return;
+  }
+  Nuonuo();
+
+  function Nuonuo(){
+    var cargo=$('cargo'), route=$('route'), scene=doc.querySelector('.scene');
+    var spot=doc.querySelector('.spotlight'), wrap=doc.querySelector('.nn-wrap');
+    var CW=RIG.canvas[0], CH=RIG.canvas[1];
+    var cut=parseFloat(win.getComputedStyle(root).getPropertyValue('--nn-cut'))||.68;
+
+    /* 画布框 → 百分比定位，保证任意缩放下脚位对齐 */
+    function place(el,box){
+      if(!el||!box) return;
+      el.style.left=(box[0]/CW*100)+'%'; el.style.top=(box[1]/CH*100)+'%';
+      el.style.width=(box[2]/CW*100)+'%'; el.style.height=(box[3]/CH*100)+'%';
+    }
+    var poses=doc.querySelectorAll('.pose');
+    for(var i=0;i<poses.length;i++){
+      var nm=poses[i].getAttribute('data-pose');
+      if(RIG.poses[nm]) place(poses[i], RIG.poses[nm]);
+    }
+    if(RIG.gaze){                                     /* 瞳孔按 gaze box 落到同一画布坐标系 */
+      if($('pupilL')) place($('pupilL'), RIG.gaze['pupil-l']);
+      if($('pupilR')) place($('pupilR'), RIG.gaze['pupil-r']);
+    }
+
+    /* 门槛 = 7 张整图 + 2 瞳孔 + 2 翅膀；按裁决 B 分级降级 */
+    var booted=false, watchdog=setTimeout(degrade, CONFIG.assets.timeoutMs);
+    var gazeReset=null;                               /* start() 注入：清瞥视 + 归零（写入仍只经 writeGaze） */
+    var poseImgs=Array.prototype.slice.call(fig.querySelectorAll('img.pose'));
+    var frontImg=fig.querySelector('.pose[data-pose="front"]');
+    var restPoses=poseImgs.filter(function(im){ return im!==frontImg; });
+    var pupilImgs=Array.prototype.slice.call(fig.querySelectorAll('img.pupil'));
+    var complete = poseImgs.length===POSE_NAMES.length && pupilImgs.length===2 &&
+      POSE_NAMES.every(function(n){ return !!RIG.poses[n] && !!fig.querySelector('.pose[data-pose="'+n+'"]'); }) &&
+      !!RIG.gaze;
+    if(!complete){ degrade(); return; }
+
+    /* 单张图：load → decode；src 变更后 complete/naturalWidth 重新判定 */
+    function awaitImg(im){
+      return new Promise(function(res){
+        function done(ok){
+          if(!ok){ res(false); return; }
+          if(typeof im.decode==='function'){
+            try{ Promise.resolve(im.decode())['catch'](function(){}).then(function(){ res(true); }); return; }
+            catch(e){ res(true); return; }
+          }
+          res(true);                                   /* 不支持 decode 时回退到 load 计数 */
+        }
+        if(im.complete){ done(!!im.naturalWidth); return; }
+        im.addEventListener('load',function(){ done(true); },{once:true});
+        im.addEventListener('error',function(){ done(false); },{once:true});
+      });
+    }
+    /* 局部回退：front-noeyes 或 pupil 失败 → front-full + no-gaze，不触发 no-nuonuo */
+    function fallbackFront(){
+      body.classList.add('no-gaze');
+      if(gazeReset) gazeReset();
+      frontImg.src='assets/front-full.png';
+      return awaitImg(frontImg).then(function(ok){       /* 第二次加载重新走 load/error/decode */
+        if(!ok){ boot(false); return; }
+        boot(true);
+      });
+    }
+    var gate=restPoses.concat(pupilImgs);
+    Promise.all(gate.map(awaitImg)).then(function(oks){
+      if(!oks.slice(0,restPoses.length).every(Boolean)){ boot(false); return; }   /* 其余 6 张任一失败 → 整组降级 */
+      var pupilOK=oks.slice(restPoses.length).every(Boolean);
+      return awaitImg(frontImg).then(function(frontOK){
+        if(!frontOK||!pupilOK) return fallbackFront();
+        boot(true);
+      });
+    })['catch'](function(){ boot(false); });
+    function degrade(){ if(!booted){ booted=true; clearTimeout(watchdog); body.classList.add('no-nuonuo'); if(gazeReset) gazeReset(); applyMotion(); } }
+    function boot(ok){
+      if(booted) return; booted=true; clearTimeout(watchdog);   /* watchdog 不被局部回退重置 */
+      if(!ok){ body.classList.add('no-nuonuo'); if(gazeReset) gazeReset(); applyMotion(); return; }
+      start();
+    }
+
+    function start(){
+      var state='idle', lock=null, lockTimer=0, curFig='front';
+      var PRIORITY={success:7,error:6,submitting:5,peek:4,hidePassword:4,watchAccount:3,sleep:1,idle:0};
+      var raf=0,last=0,timers=[],visible=true,lowPerf=false;
+      var rectCache={};
+
+      /* ---- 视线跟随：--gx/--gy 只有一个写入者（writeGaze）---- */
+      var mqHover=win.matchMedia('(hover: none)'), mqShort=win.matchMedia('(max-height:480px)');
+      var pointerGaze={x:0,y:0}, glanceVal=null, focusVal=null, gazeVal={x:0,y:0};
+      var submitLock=false, glanceTimer=0;
+      var U=.34, gazeMax=7, faceCX=0, faceCY=0;   /* measure() 缓存，事件里不读布局 */
+      function touchLike(){ return mqHover.matches||win.innerWidth<600; }
+      function gazeEnabled(){
+        return motionOn && !mqHover.matches && win.innerWidth>=600 && !lowPerf && visible
+          && !body.classList.contains('no-nuonuo') && !body.classList.contains('no-gaze')
+          && !mqShort.matches
+          && fig.dataset.fig==='front' && (state==='idle'||state==='watchAccount');
+      }
+      function clampQ(v,m){ v=Math.round((v||0)*2)/2; return Math.max(-m,Math.min(m,v)); }
+      function writeGaze(){
+        /* reduce/no-motion 时停写偏移（inline style 会盖过 :root.no-motion 的 CSS 兜底） */
+        var v = !motionOn ? {x:0,y:0}
+              : (focusVal || glanceVal || (submitLock?{x:4,y:0}:(gazeEnabled()?pointerGaze:{x:0,y:0})));
+        var gx=clampQ(v.x,gazeMax), gy=clampQ(v.y,gazeMax);
+        if(gx===gazeVal.x&&gy===gazeVal.y) return;      /* 值不变不写 */
+        gazeVal.x=gx; gazeVal.y=gy;
+        root.style.setProperty('--gx',gx); root.style.setProperty('--gy',gy);   /* 单事件最多 2 次 */
+      }
+      function glanceAllowed(){
+        return motionOn && !lowPerf && visible && touchLike() && !mqShort.matches
+          && !body.classList.contains('no-nuonuo') && !body.classList.contains('no-gaze');
+      }
+      function clearGlance(){ clearTimeout(glanceTimer); glanceVal=null; writeGaze(); }
+      /* 瞥视独立排程：不挂 armIdle()/wakeUp() 链，瞥视只写瞳孔变量 */
+      function armGlance(){
+        clearTimeout(glanceTimer);
+        if(!glanceAllowed()||(state!=='idle'&&state!=='watchAccount')) return;
+        glanceTimer=setTimeout(function(){
+          if(focusVal||fig.dataset.fig!=='front'||!glanceAllowed()){ armGlance(); return; }
+          glanceVal={x:(Math.random()<.5?-1:1)*(4+Math.random()*2),y:0};
+          writeGaze();
+          glanceTimer=setTimeout(function(){ glanceVal=null; writeGaze(); armGlance(); },600);
+        },9000+Math.random()*6000);
+      }
+      gazeReset=function(){
+        clearTimeout(glanceTimer); glanceVal=null; focusVal=null;
+        submitLock=false; pointerGaze={x:0,y:0}; writeGaze();
+      };
+
+      /* 只在 resize / orientationchange 后 debounce 100ms 执行 */
+      function measure(){
+        var r=wrap?wrap.getBoundingClientRect():null;
+        if(r&&r.height){
+          U=Math.max(.34,r.height/CH); root.style.setProperty('--u',U+'px');
+          gazeMax=Math.floor(Math.min(7,2.38/U)*2+1e-6)/2;  /* 0.5 档量化；1e-6 抵消 2.38/.34 的浮点尾差(6.999999999999999→7) */
+          faceCX=r.left+r.width/2;
+          faceCY=r.top+r.height*(384/CH);              /* 眼睛基线 = .4528*H */
+          var c=parseFloat(win.getComputedStyle(root).getPropertyValue('--nn-cut'));
+          if(isFinite(c)&&c>0) cut=c;
+          if(spot){
+            var sr=scene.getBoundingClientRect();
+            spot.style.width=(r.width*1.5)+'px'; spot.style.height=(r.width*1.5)+'px';
+            spot.style.left=(r.left+r.width/2-sr.left)+'px';
+            spot.style.top=(r.top+((.198+cut)/2)*r.height-sr.top)+'px';
+          }
+        }
+      }
+      function cacheRects(){ rectCache.scene=scene.getBoundingClientRect(); }
+      function sceneToClient(x,y){ var m; try{ m=route.getScreenCTM(); }catch(e){ m=null; } return m?{x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f}:null; }
+
+      /* ---- 指针 / 视差 ---- */
+      var pointer={active:false};
+      /* 总是注册同一条 passive mousemove；hover/宽度守卫放进处理函数以兼容运行时插拔鼠标 */
+      doc.addEventListener('mousemove',function(e){
+        pointer.active=true; wakeUp();
+        if(!motionOn||PRIORITY[state]>PRIORITY.watchAccount||isBusy()) return;
+        var touchLikeEv=mqHover.matches||(e.sourceCapabilities&&e.sourceCapabilities.firesTouchEvents);
+        if(!touchLikeEv&&gazeEnabled()){
+          var iw=Math.max(1,win.innerWidth), ih=Math.max(1,win.innerHeight);
+          pointerGaze.x=(e.clientX-faceCX)/(iw/2)*gazeMax;
+          pointerGaze.y=(e.clientY-faceCY)/(ih/2)*gazeMax;
+          writeGaze();
+        }
+        if(CONFIG.perf.parallax&&!lowPerf) parallax(e);
+      },{passive:true});
+      doc.addEventListener('mouseleave',function(){
+        pointer.active=false; pointerGaze={x:0,y:0}; writeGaze(); parallaxReset();
+      });
+      win.addEventListener('blur',function(){ pointerGaze={x:0,y:0}; writeGaze(); });
+      doc.addEventListener('touchstart',function(){ pointer.active=true; wakeUp(); },{passive:true});
+      doc.addEventListener('keydown',function(){ wakeUp(); },{passive:true});
+      function parallax(e){
+        var s=rectCache.scene||scene.getBoundingClientRect();
+        var dx=(e.clientX-(s.left+s.width/2))/s.width, dy=(e.clientY-(s.top+s.height/2))/s.height;
+        root.style.setProperty('--px-far',(-dx*2)+'px'); root.style.setProperty('--py-far',(-dy*1.2)+'px');
+        root.style.setProperty('--px-mid',(-dx*5)+'px'); root.style.setProperty('--py-mid',(-dy*3)+'px');
+        root.style.setProperty('--px-near',(-dx*8)+'px'); root.style.setProperty('--py-near',(-dy*4.8)+'px');
+      }
+      function parallaxReset(){ ['far','mid','near'].forEach(function(k){ root.style.setProperty('--px-'+k,'0px'); root.style.setProperty('--py-'+k,'0px'); }); }
+
+      /* ---- 整图切换：挤压 → 硬切 → 回弹 ---- */
+      var swapT=0, popT=0;
+      function applyFig(name){ curFig=name; fig.dataset.fig=name; writeGaze(); }
+      function setFig(name){
+        if(name===''||name==null) name='front';
+        if(name===curFig) return;
+        if(!motionOn){ applyFig(name); return; }
+        clearTimeout(swapT); clearTimeout(popT);
+        fig.classList.remove('pop','run');
+        fig.classList.add('squeeze');
+        swapT=setTimeout(function(){
+          fig.classList.remove('squeeze');
+          applyFig(name);                    /* 同一帧硬切，旧图立刻 display:none */
+          fig.classList.add('pop');
+          requestAnimationFrame(function(){ requestAnimationFrame(function(){ fig.classList.add('run'); }); });
+          popT=setTimeout(function(){ fig.classList.remove('pop','run'); }, 280);
+        }, 90);
+      }
+
+      /* ---- 状态机 ---- */
+      function isBusy(){ return PRIORITY[state]>=PRIORITY.submitting; }
+      function after(ms,fn){ timers.push(setTimeout(fn,ms)); }
+      var N={
+        get state(){ return state; },
+        set:function(next,force){
+          if(PRIORITY[next]===undefined) return;
+          if(!force&&lock&&PRIORITY[next]<PRIORITY[lock]) return;
+          if(next===state) return;
+          exitState(state); state=next; fig.dataset.state=next; enterState(next);
+        },
+        lockFor:function(ms){ lock=state; clearTimeout(lockTimer); lockTimer=setTimeout(function(){ lock=null; },ms); }
+      };
+      function enterState(s){
+        setFig(FIG[s]||'front');
+        if(s==='submitting') startShip(); else stopShip();
+        if(s==='submitting'){ submitLock=true; writeGaze(); }   /* +4 锁：该态瞳孔隐藏，值不可见 */
+        if(s==='error'&&motionOn) shake();
+        if(s==='success'){ fig.classList.add('glint'); spawnFeathers(); }
+        if(s==='idle'||s==='watchAccount') armGlance();
+      }
+      function exitState(s){
+        if(s==='success') fig.classList.remove('glint');
+        if(s==='submitting') submitLock=false;                  /* 解锁，applyFig 回到 front 后写回 */
+        clearGlance();
+      }
+
+      /* ---- 提交中的货船 ---- */
+      var ship={on:false,t:0,len:0,hold:false,done:false};
+      function startShip(){ try{ ship.len=route.getTotalLength(); }catch(e){ ship.len=0; } ship.on=true; ship.t=0; ship.hold=false; ship.done=false; scene.classList.add('is-submitting'); }
+      function stopShip(){ ship.on=false; ship.hold=false; ship.done=false; scene.classList.remove('is-submitting'); }
+      function shipPoint(t){ if(!ship.len) return null; try{ var p=route.getPointAtLength(Math.max(0,Math.min(1,t))*ship.len); return {x:p.x,y:p.y}; }catch(e){ return null; } }
+      function stepShip(dt){
+        if(!ship.on) return;
+        if(ship.done) ship.t+=dt*0.0032;
+        else if(ship.hold) ship.t=CONFIG.submit.holdAt+Math.sin(Date.now()/420)*0.005;
+        else ship.t+=CONFIG.submit.shipEase*(dt/16);
+        if(!ship.hold&&!ship.done&&ship.t>=CONFIG.submit.holdAt){ ship.t=CONFIG.submit.holdAt; ship.hold=true; }
+        var p=shipPoint(Math.min(1.05,ship.t)); if(!p) return;
+        var sc=sceneToClient(p.x,p.y); if(!sc) return;
+        var box=scene.getBoundingClientRect(); if(!box.height) return;
+        cargo.style.left=((sc.x-box.left)/box.width*100)+'%';
+        cargo.style.top=((sc.y-box.top)/box.height*100)+'%';
+        if(ship.done&&ship.t>=1.04) stopShip();
+      }
+      function shipFinish(){ ship.done=true; ship.hold=false; }
+
+      /* ---- 特效 ---- */
+      function spawnFeathers(){
+        var host=fig.querySelector('.fx-feathers'); host.innerHTML='';
+        for(var i=0;i<CONFIG.fx.feathers;i++){
+          var f=doc.createElement('i'); f.className='feather';
+          var ang=(-140+Math.random()*100)*Math.PI/180, dist=90+Math.random()*150;
+          f.style.setProperty('--fx',(Math.cos(ang)*dist).toFixed(0)+'px');
+          f.style.setProperty('--fy',(Math.abs(Math.sin(ang))*dist*0.6+120+Math.random()*90).toFixed(0)+'px');
+          f.style.setProperty('--fr',(Math.random()*420-120).toFixed(0)+'deg');
+          f.style.setProperty('--fd',(CONFIG.fx.featherMs+Math.random()*500).toFixed(0)+'ms');
+          f.style.left=(42+Math.random()*16)+'%'; f.style.top=(30+Math.random()*12)+'%';
+          host.appendChild(f);
+        }
+        fig.classList.add('feathers');
+        after(CONFIG.fx.featherMs+700,function(){ fig.classList.remove('feathers'); host.innerHTML=''; });
+      }
+      function shake(){
+        form.classList.add('shake'); fig.classList.add('shake');
+        after(900,function(){ form.classList.remove('shake'); fig.classList.remove('shake'); });
+      }
+
+      /* ---- 每帧：只做低帧率检测与货船推进，不再驱动任何图层位移 ---- */
+      var frames=0,fpsT=0;
+      function frame(ts){
+        raf=requestAnimationFrame(frame);
+        var dt=last?Math.min(64,ts-last):16; last=ts;
+        if(!motionOn||!visible) return;
+        frames++; if(!fpsT) fpsT=ts;
+        if(ts-fpsT>CONFIG.perf.windowMs){
+          var fps=frames*1000/(ts-fpsT);
+          if(fps<CONFIG.perf.lowFps&&!lowPerf){
+            lowPerf=true; parallaxReset();
+            pointerGaze={x:0,y:0}; clearGlance();            /* 主动归零，不留最后一眼的偏移 */
+          }
+          frames=0; fpsT=ts;
+        }
+        if(ship.on) stepShip(dt);
+      }
+
+      /* ---- 聚焦 → 状态 ---- */
+      function isTyping(){ var a=doc.activeElement; return a===account||a===password; }
+      function refreshInputState(force){
+        if(isBusy()) return;
+        var a=doc.activeElement;
+        if(a===password) N.set(password.type==='text'?'peek':'hidePassword',force);
+        else if(a===account) N.set('watchAccount',force);
+        else N.set('idle',force);
+      }
+      var idleTimer=0;
+      function armIdle(){
+        clearTimeout(idleTimer);
+        if(PRIORITY[state]>=PRIORITY.submitting) return;
+        idleTimer=setTimeout(function(){ if(!isBusy()&&state!=='sleep'&&!isTyping()) N.set('sleep'); },CONFIG.sleep.idleMs);
+      }
+      function wakeUp(){
+        armIdle(); if(state!=='sleep') return;
+        N.set('idle',true);
+        /* 任意输入唤醒：直接硬切回 front，不走挤压 */
+        clearTimeout(swapT); fig.classList.remove('squeeze','pop','run'); applyFig('front');
+        refreshInputState(true);
+        if(CONFIG.sleep.wakeHop&&motionOn){ fig.classList.add('wake'); after(360,function(){ fig.classList.remove('wake'); }); }
+      }
+
+      Auth.on(function(e){
+        switch(e.type){
+          case 'focusAccount': cacheRects(); wakeUp();
+            if(touchLike()){ focusVal={x:-4,y:0}; writeGaze(); } refreshInputState(); break;
+          case 'focusPassword': cacheRects(); wakeUp();
+            if(touchLike()){ focusVal={x:4,y:0}; writeGaze(); } refreshInputState(); break;
+          case 'blur': wakeUp(); focusVal=null; writeGaze(); refreshInputState(); break;
+          case 'togglePassword': refreshInputState(); break;
+          case 'typing': wakeUp(); break;
+          case 'submit': cacheRects(); N.set('submitting',true); break;
+          case 'success':
+            shipFinish();
+            after(CONFIG.submit.exitMs,function(){
+              N.set('success',true); N.lockFor(4000);
+              after(CONFIG.fx.successHold,function(){ Auth.emit('redirect',{to:CONFIG.submit.redirect||'/dashboard'}); });
+              /* 无跳转地址时，锁到期后复位，避免死锁 */
+              if(!CONFIG.submit.redirect) after(4100,function(){ Auth.reset(); N.set('idle',true); });
+            });
+            break;
+          case 'error':
+            stopShip(); N.set('error',true); N.lockFor(CONFIG.fx.errorHold);
+            after(CONFIG.fx.errorHold,function(){
+              lock=null; Auth.reset(); refreshInputState(true);
+              if(state==='error') N.set('idle',true);
+            });
+            break;
+        }
+      });
+
+      [account,password].forEach(function(el){
+        el.addEventListener('keydown',function(){ wakeUp(); },{passive:true});
+      });
+      doc.addEventListener('visibilitychange',function(){
+        visible=!doc.hidden;
+        if(visible){ last=0; cacheRects(); armGlance(); }
+        else { pointerGaze={x:0,y:0}; writeGaze(); clearGlance(); }
+      });
+
+      /* resize / 方向变化才重算；忽略仅 visualViewport.height 变化（软键盘） */
+      var rt=0, lastW=win.innerWidth, lastH=win.innerHeight;
+      function relayout(){
+        if(win.innerWidth===lastW&&win.innerHeight===lastH) return;
+        lastW=win.innerWidth; lastH=win.innerHeight;
+        clearTimeout(rt); rt=setTimeout(function(){ measure(); cacheRects(); },100);
+      }
+      win.addEventListener('resize',relayout,{passive:true});
+      win.addEventListener('orientationchange',relayout,{passive:true});
+      /* 必要时（字段超出 visualViewport）才滚动 */
+      doc.addEventListener('focusin',function(ev){
+        var a=ev.target;
+        if((a===account||a===password)&&win.visualViewport){
+          setTimeout(function(){
+            var r=a.getBoundingClientRect(), vh=win.visualViewport.height;
+            if(r.bottom>vh-8||r.top<8){ try{ a.scrollIntoView({block:'center'}); }catch(e){ a.scrollIntoView(); } }
+          },120);
+        }
+      },{passive:true});
+
+      motionHooks.push(function(on){
+        if(on){ armIdle(); armGlance(); if(!raf) raf=requestAnimationFrame(frame); }
+        else {
+          clearTimeout(idleTimer); pointerGaze={x:0,y:0}; focusVal=null; clearGlance();
+          fig.classList.remove('squeeze','pop','run','wake','shake','feathers','glint');
+          form.classList.remove('shake'); parallaxReset();
+          cancelAnimationFrame(raf); raf=0; last=0;
+        }
+      });
+
+      /* ---- 首屏：表单优先，角色稍后轻轻入场 ---- */
+      measure(); cacheRects();
+      setTimeout(function(){ fig.classList.remove('enter'); }, 900);   /* 让 animation fill 不覆盖挤压 transform */
+      setTimeout(function(){
+        applyMotion();                 /* 由动效钩子统一启动 rAF / 张望 / 睡眠计时 */
+        refreshInputState(true);
+      }, CONFIG.perf.enterDelay);
+
+      win.__nuonuo={
+        config:CONFIG, rig:RIG,
+        get:function(){ return {state:state,fig:curFig,lowPerf:lowPerf,motion:motionOn,
+          gaze:{x:gazeVal.x,y:gazeVal.y},gazeMax:gazeMax,U:U}; },
+        setState:function(s,f){ N.set(s,f!==false); },
+        setFig:setFig,
+        ship:function(t){ if(!ship.on) startShip(); ship.t=t; stepShip(16); },
+        wake:wakeUp, degrade:degrade
+      };
+    }
+  }
+})();
+</script>
+</body>
+</html>
